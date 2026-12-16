@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Cargar desde Informe - Admin Dotación</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;700;900&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { brand: { primary: '#f15a24' } } } } }
+    </script>
+    <style>body { font-family: 'Public Sans', sans-serif; background-color: #f8fafc; } input[type="checkbox"] { accent-color: #f15a24; }</style>
+</head>
+<body class="min-h-screen text-slate-900">
+    <div id="adminNav"></div>
+
+    <main class="max-w-4xl mx-auto p-6 space-y-6">
+        <div>
+            <h1 class="text-2xl font-black text-slate-800">Cargar desde un Informe</h1>
+            <p class="text-slate-500 text-sm">Sube el Excel "Informe para Proveedor" que genera este sistema. Se cargan el periodo, los empleados que falten, lo que pidió cada uno y los tipos de camisa que falten en el catálogo.</p>
+        </div>
+
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+            <label for="archivo" class="block text-sm font-bold text-slate-700 mb-2">Archivo Excel</label>
+            <input id="archivo" type="file" accept=".xlsx,.xls" class="w-full text-sm rounded-xl border border-slate-200 py-2 px-3">
+            <p id="error" role="alert" class="hidden text-sm text-red-700 mt-3"></p>
+        </section>
+
+        <div id="revision" class="hidden space-y-6">
+            <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-4">
+                <h2 class="font-bold text-slate-800">Esto es lo que se va a cargar</h2>
+                <ul id="resumen" class="text-sm text-slate-700 space-y-1 list-disc pl-5"></ul>
+                <div id="periodoNuevo" class="hidden grid sm:grid-cols-2 gap-3">
+                    <label class="text-sm font-medium text-slate-700">Inicio del periodo<input id="fInicio" type="date" class="mt-1 w-full rounded-xl border-slate-200 py-2.5 px-3"></label>
+                    <label class="text-sm font-medium text-slate-700">Fin del periodo<input id="fFin" type="date" class="mt-1 w-full rounded-xl border-slate-200 py-2.5 px-3"></label>
+                    <label class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700"><input id="chkActivar" type="checkbox" checked class="rounded"> Dejarlo como periodo activo (cierra el que esté activo ahora)</label>
+                </div>
+                <label id="opActualizar" class="hidden flex items-center gap-2 text-sm text-slate-700"><input id="chkActualizar" type="checkbox" class="rounded"> <span id="txtActualizar"></span></label>
+                <label id="opReemplazar" class="hidden flex items-center gap-2 text-sm text-slate-700"><input id="chkReemplazar" type="checkbox" class="rounded"> <span id="txtReemplazar"></span></label>
+                <button id="btnCargar" onclick="cargar()" class="bg-brand-primary text-white font-bold px-5 py-3 rounded-xl shadow disabled:opacity-60">Cargar al sistema</button>
+            </section>
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-black"><tr><th class="text-left p-3">Persona</th><th class="text-left p-3">Pidió</th><th class="text-left p-3">Empleado</th></tr></thead>
+                    <tbody id="tabla"></tbody>
+                </table>
+            </section>
+        </div>
+
+        <section id="listo" class="hidden bg-green-50 border border-green-200 rounded-2xl p-5 space-y-3 text-green-900">
+            <h2 class="font-bold">Carga terminada</h2>
+            <ul id="resultado" class="text-sm space-y-1 list-disc pl-5"></ul>
+            <a href="solicitudes.html" class="inline-block bg-slate-800 text-white font-bold text-sm px-4 py-2.5 rounded-xl">Ver solicitudes</a>
+        </section>
+    </main>
+
+    <script src="../js/admin-guard.js"></script>
+    <script src="../js/admin-nav.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        renderAdminNav('solicitudes');
+        let informe = null;
+        const ver = (id, si) => document.getElementById(id).classList.toggle('hidden', !si);
+        const li = textos => textos.filter(Boolean).map(t => `<li>${esc(t)}</li>`).join('');
+
+        // Interpreta el informe. Lanza un error con explicación si algo no cuadra.
+        function interpretar(filas) {
+            const texto = (f, i) => String(f?.[i] ?? '').trim();
+            const titulo = filas.map(f => texto(f, 0)).find(t => /^INFORME DE DOTACI[ÓO]N PARA PROVEEDOR/i.test(t));
+            const inicio = filas.findIndex(f => /^c[ée]dula$/i.test(texto(f, 0)) && /^items/i.test(texto(f, 4)));
+            if (!titulo || inicio === -1) throw new Error('Este archivo no es un "Informe para Proveedor" generado por el sistema.');
+            const periodo = titulo.replace(/^INFORME DE DOTACI[ÓO]N PARA PROVEEDOR\s*-\s*/i, '');
+
+            // El consolidado dice la categoría de cada prenda y sirve para comprobar los totales.
+            const categorias = {}, totales = {};
+            filas.slice(0, inicio).forEach(f => {
+                const m = texto(f, 1).match(/^(.+) - Talla (.*)$/);
+                if (!m) return;
+                categorias[m[1]] = texto(f, 0);
+                totales[texto(f, 1)] = Number(f[2]) || 0;
+            });
+
+            const personas = filas.slice(inicio + 1).filter(f => texto(f, 0)).map(f => {
+                const crudo = texto(f, 4), items = [];
+                const resto = crudo.replace(/(.+?) \(T\.(.*?) x(\d+)\)(?: \/ |$)/g, (_, descripcion, talla, n) => {
+                    if (!categorias[descripcion]) throw new Error(`No se reconoce la prenda "${descripcion}" de ${texto(f, 1)}.`);
+                    items.push({ categoria: categorias[descripcion], descripcion, talla, cantidad: Number(n) });
+                    return '';
+                });
+                if (resto.trim() || !items.length) throw new Error(`No se entienden los items de ${texto(f, 1)}: ${crudo}`);
+                return { cedula: texto(f, 0), nombre: texto(f, 1), cargo: texto(f, 2), genero: texto(f, 3), items, estado: texto(f, 5) };
+            });
+            if (!personas.length) throw new Error('El informe no trae solicitudes.');
+
+            const suma = {};
+            personas.forEach(p => p.items.forEach(i => { const k = `${i.descripcion} - Talla ${i.talla}`; suma[k] = (suma[k] || 0) + i.cantidad; }));
+            const mal = [...new Set([...Object.keys(suma), ...Object.keys(totales)])].filter(k => suma[k] !== totales[k]);
+            if (mal.length) throw new Error(`El detalle no coincide con los totales del informe en: ${mal.join(', ')}. El archivo pudo modificarse.`);
+            return { periodo, personas };
+        }
+
+        document.getElementById('archivo').addEventListener('change', async ev => {
+            ['error', 'revision', 'listo'].forEach(id => ver(id, false));
+            const archivo = ev.target.files[0];
+            if (!archivo) return;
+            try {
+                const wb = XLSX.read(await archivo.arrayBuffer(), { type: 'array' });
+                informe = interpretar(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }));
+                await revisar();
+            } catch (e) {
+                document.getElementById('error').innerText = e.message;
+                ver('error', true);
+            }
+        });
+
+        async function revisar() {
+            const [periodos, empleados, config, solicitudes] = await Promise.all(
+                ['periodos', 'empleados', 'config', 'solicitudes'].map(r => apiGet(`../api/${r}.php`)));
+            const periodo = periodos.find(p => normTexto(p.nombre) === normTexto(informe.periodo));
+            const actuales = new Map(empleados.map(e => [e.cedula, e]));
+            const cambios = p => { const a = actuales.get(p.cedula); return a ? ['nombre', 'cargo', 'genero'].filter(c => a[c] !== p[c]) : []; };
+            const nuevos = informe.personas.filter(p => !actuales.has(p.cedula));
+            const distintos = informe.personas.filter(p => cambios(p).length);
+            const yaPidieron = informe.personas.filter(p => periodo && solicitudes.some(s => s.periodo_id === periodo.id && s.cedula === p.cedula));
+            const tipos = new Set();
+            informe.personas.forEach(p => p.items.filter(i => i.categoria === 'Camisa').forEach(i => {
+                if (!config.relacion_camisas.find(c => c.cargo === p.cargo)?.tipos.includes(i.descripcion)) tipos.add(`${i.descripcion} (${p.cargo})`);
+            }));
+
+            document.getElementById('resumen').innerHTML = li([
+                `${informe.periodo} (${periodo ? 'ya existe, se usa ese' : 'se crea'})`,
+                `Solicitudes: ${informe.personas.length}`,
+                `Empleados: ${nuevos.length} nuevos, ${informe.personas.length - nuevos.length} ya registrados`,
+                tipos.size ? `Catálogo: se agregan ${[...tipos].join(', ')}` : 'Catálogo: sin cambios',
+            ]);
+            ver('periodoNuevo', !periodo);
+            ver('opActualizar', distintos.length);
+            document.getElementById('txtActualizar').innerText = `Actualizar nombre, cargo o género de ${distintos.length} empleado(s) con los datos del archivo`;
+            ver('opReemplazar', yaPidieron.length);
+            document.getElementById('txtReemplazar').innerText = `Reemplazar ${yaPidieron.length} solicitud(es) que ya existen en este periodo. Sin marcar, se conservan las actuales.`;
+            document.getElementById('chkActualizar').checked = document.getElementById('chkReemplazar').checked = false;
+
+            document.getElementById('tabla').innerHTML = informe.personas.map(p => `
+                <tr class="border-t border-slate-100 align-top">
+                    <td class="p-3"><p class="font-bold">${esc(p.nombre)}</p><p class="text-xs text-slate-500">C.C. ${esc(p.cedula)} · ${esc(p.cargo)} · ${esc(p.genero)}</p></td>
+                    <td class="p-3 text-xs">${p.items.map(i => esc(`${i.descripcion} T.${i.talla} x${i.cantidad}`)).join('<br>')}</td>
+                    <td class="p-3 text-xs font-bold whitespace-nowrap">${!actuales.has(p.cedula) ? '<span class="text-green-700">Nuevo</span>' : cambios(p).length ? `<span class="text-amber-700">Difiere: ${cambios(p).join(', ')}</span>` : '<span class="text-slate-500">Ya registrado</span>'}</td>
+                </tr>`).join('');
+            ver('revision', true);
+        }
+
+        async function cargar() {
+            const btn = document.getElementById('btnCargar');
+            const marcado = id => document.getElementById(id).checked;
+            btn.disabled = true;
+            try {
+                const { resultado: r } = await apiSend('../api/importar.php', 'POST', {
+                    periodo: { nombre: informe.periodo, fecha_inicio: document.getElementById('fInicio').value, fecha_fin: document.getElementById('fFin').value, activar: marcado('chkActivar') },
+                    personas: informe.personas,
+                    actualizar_empleados: marcado('chkActualizar'),
+                    reemplazar_solicitudes: marcado('chkReemplazar'),
+                });
+                document.getElementById('resultado').innerHTML = li([
+                    `${informe.periodo}: ${r.periodo_creado ? 'creado' : 'se usó el existente'}`,
+                    `Solicitudes cargadas: ${r.solicitudes_nuevas + r.solicitudes_reemplazadas}`,
+                    r.solicitudes_omitidas && `Solicitudes que ya existían y se conservaron: ${r.solicitudes_omitidas}`,
+                    `Empleados creados: ${r.empleados_nuevos}`,
+                    r.empleados_actualizados && `Empleados actualizados: ${r.empleados_actualizados}`,
+                    `Tipos de camisa agregados al catálogo: ${r.tipos_agregados}`,
+                ]);
+                ver('revision', false);
+                ver('listo', true);
+                document.getElementById('archivo').value = '';
+            } catch (e) {
+                alert('No se cargó: ' + e.message);
+            }
+            btn.disabled = false;
+        }
+    </script>
+</body>
+</html>
