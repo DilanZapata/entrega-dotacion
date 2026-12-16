@@ -27,6 +27,14 @@ async function apiSend(url, method, body) {
   return data;
 }
 
+// Envía un formulario con archivo adjunto (multipart/form-data).
+async function apiUpload(url, formData) {
+  const res = await fetch(url, { method: 'POST', credentials: 'same-origin', body: formData });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `Error ${res.status}`);
+  return data;
+}
+
 // Escapa texto antes de insertarlo en HTML (nombres, descripciones cargadas desde archivos, etc.).
 function esc(valor) {
   return String(valor ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

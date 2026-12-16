@@ -21,12 +21,23 @@
         <div class="flex items-center justify-between flex-wrap gap-3">
             <div>
                 <h1 class="text-2xl font-black text-slate-800">Historial de Entregas</h1>
-                <p class="text-slate-500 text-sm">Actas ya generadas. Puedes volver a descargar el PDF cuando lo necesites.</p>
+                <p class="text-slate-500 text-sm">Descarga el acta para imprimir y, cuando esté firmada, sube el escaneo o la foto (PDF, JPG o PNG).</p>
             </div>
-            <select id="selectPeriodo" class="rounded-xl border-slate-200 py-2.5 px-3 bg-white"></select>
+            <select id="selectPeriodo" aria-label="Periodo" class="rounded-xl border-slate-200 py-2.5 pl-3 pr-10 bg-white"></select>
         </div>
 
+        <div class="flex flex-wrap gap-2">
+            <input id="buscador" placeholder="Buscar por nombre o cédula..." class="flex-1 min-w-[200px] rounded-xl border-slate-200 py-2.5 px-3 text-sm">
+            <select id="selectFirma" aria-label="Estado del acta" class="rounded-xl border-slate-200 py-2.5 pl-3 pr-10 bg-white text-sm">
+                <option value="todas">Todas las actas</option>
+                <option value="sin">Falta subir firmada</option>
+                <option value="con">Firmada subida</option>
+            </select>
+        </div>
+        <p id="resumen" class="text-xs font-bold text-slate-500"></p>
+
         <div id="lista" class="space-y-3"></div>
+        <input id="archivoActa" type="file" accept="application/pdf,image/jpeg,image/png" aria-label="Archivo del acta firmada" class="hidden">
     </main>
 
     <script src="../js/admin-guard.js"></script>
@@ -37,42 +48,114 @@
     <script>
         renderAdminNav('entregas');
         let entregas = [];
+        let entregaDestino = null;   // entrega a la que se le va a subir el acta
+        let subiendo = null;
+
+        const firmada = e => !!e.acta_firmada && !e.acta_firmada.desactualizada;
 
         async function init() {
+            const params = new URLSearchParams(location.search);
             const periodos = await apiGet('../api/periodos.php');
-            document.getElementById('selectPeriodo').innerHTML = periodos.map(p =>
-                `<option value="${p.id}">${p.nombre}${p.estado === 'activo' ? ' (activo)' : ''}</option>`).join('');
+            const sel = document.getElementById('selectPeriodo');
+            sel.innerHTML = periodos.map(p =>
+                `<option value="${esc(p.id)}">${esc(p.nombre)}${p.estado === 'activo' ? ' (activo)' : ''}</option>`).join('');
 
-            const activo = periodos.find(p => p.estado === 'activo');
-            if (activo) document.getElementById('selectPeriodo').value = activo.id;
+            const inicial = periodos.find(p => p.id === params.get('periodo')) || periodos.find(p => p.estado === 'activo');
+            if (inicial) sel.value = inicial.id;
+            document.getElementById('buscador').value = params.get('buscar') || '';
 
-            document.getElementById('selectPeriodo').addEventListener('change', cargar);
+            sel.addEventListener('change', cargar);
+            document.getElementById('buscador').addEventListener('input', render);
+            document.getElementById('selectFirma').addEventListener('change', render);
             cargar();
         }
 
         async function cargar() {
             const periodoId = document.getElementById('selectPeriodo').value;
             entregas = await apiGet(`../api/entregas.php?periodo_id=${encodeURIComponent(periodoId)}`);
-            const cont = document.getElementById('lista');
+            render();
+        }
 
-            if (!entregas.length) {
-                cont.innerHTML = '<p class="text-center text-slate-400 py-10">Sin entregas registradas para este periodo.</p>';
-                return;
-            }
+        function render() {
+            const q = normTexto(document.getElementById('buscador').value);
+            const modo = document.getElementById('selectFirma').value;
+            const visibles = entregas
+                .filter(e => !q || normTexto(e.nombre).includes(q) || e.cedula.includes(q))
+                .filter(e => modo === 'todas' || (modo === 'con') === firmada(e));
 
-            cont.innerHTML = entregas.map(e => `
-                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between gap-4">
+            document.getElementById('resumen').innerText = entregas.length
+                ? `${entregas.filter(firmada).length} de ${entregas.length} entregas tienen el acta firmada` : '';
+
+            document.getElementById('lista').innerHTML = visibles.map(tarjeta).join('')
+                || `<p class="text-center text-slate-400 py-10">${entregas.length ? 'Ninguna entrega coincide con el filtro.' : 'Sin entregas registradas para este periodo.'}</p>`;
+        }
+
+        function tarjeta(e) {
+            const acta = e.acta_firmada;
+            const estado = firmada(e)
+                ? `<span class="text-green-700">Acta firmada subida el ${esc(acta.fecha.slice(0, 16))}</span>`
+                : acta
+                    ? '<span class="text-amber-700">La entrega se corrigió después de firmar. Sube el acta nueva firmada.</span>'
+                    : '<span class="text-amber-700">Falta subir el acta firmada</span>';
+            const boton = 'flex items-center justify-center gap-1 text-xs font-bold px-3 py-2 rounded-xl';
+            const ocupado = subiendo === e.id;
+            return `
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div class="min-w-0">
-                        <p class="font-bold text-slate-800 truncate">${e.nombre}</p>
-                        <p class="text-xs text-slate-400">C.C. ${e.cedula} · ${e.cargo} · ${e.fecha_entrega}</p>
+                        <p class="font-bold text-slate-800">${esc(e.nombre)}</p>
+                        <p class="text-xs text-slate-500">C.C. ${esc(e.cedula)} · ${esc(e.cargo)} · ${esc(e.fecha_entrega)}</p>
                         <div class="flex flex-wrap gap-1 mt-1.5">
-                            ${e.items_entregados.map(it => `<span class="px-2 py-0.5 bg-slate-100 rounded text-[9px] font-black text-slate-600">${it.descripcion} T.${it.talla} x${it.cantidad}</span>`).join('')}
+                            ${e.items_entregados.map(it => `<span class="px-2 py-0.5 bg-slate-100 rounded text-[11px] font-bold text-slate-600">${esc(it.descripcion)} T.${esc(it.talla)} x${esc(it.cantidad)}</span>`).join('')}
                         </div>
+                        <p class="text-xs font-bold mt-2">${estado}</p>
                     </div>
-                    <button onclick='redescargar(${JSON.stringify(e.id)})' class="shrink-0 flex items-center gap-1 bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded-xl">
-                        <span class="material-symbols-outlined text-base">picture_as_pdf</span> PDF
-                    </button>
-                </div>`).join('');
+                    <div class="flex flex-wrap sm:flex-col gap-1.5 shrink-0">
+                        <button onclick="redescargar('${esc(e.id)}')" class="${boton} bg-slate-800 text-white">
+                            <span class="material-symbols-outlined text-base">picture_as_pdf</span> Acta para firmar
+                        </button>
+                        ${acta ? `<a href="../api/acta_download.php?id=${encodeURIComponent(e.id)}" target="_blank" rel="noopener" class="${boton} bg-green-600 text-white">
+                            <span class="material-symbols-outlined text-base">visibility</span> Ver firmada</a>` : ''}
+                        <button onclick="elegirArchivo('${esc(e.id)}')" ${subiendo ? 'disabled' : ''} class="${boton} ${firmada(e) ? 'bg-slate-100 text-slate-700' : 'bg-brand-primary text-white'} disabled:opacity-60">
+                            <span class="material-symbols-outlined text-base">upload_file</span> ${ocupado ? 'Subiendo...' : acta ? 'Reemplazar' : 'Subir firmada'}
+                        </button>
+                        ${acta ? `<button onclick="quitarActa('${esc(e.id)}')" class="text-red-600 text-xs font-bold px-3 py-1">Quitar firmada</button>` : ''}
+                    </div>
+                </div>`;
+        }
+
+        function elegirArchivo(id) {
+            entregaDestino = id;
+            document.getElementById('archivoActa').click();
+        }
+
+        document.getElementById('archivoActa').addEventListener('change', async (ev) => {
+            const archivo = ev.target.files[0];
+            const id = entregaDestino;
+            if (!archivo || !id) return;
+
+            const datos = new FormData();
+            datos.append('id', id);
+            datos.append('archivo', archivo);
+            ev.target.value = '';
+            subiendo = id;
+            render();
+            try {
+                await apiUpload('../api/entregas.php', datos);
+            } catch (e) {
+                alert('No se pudo subir el acta: ' + e.message);
+            }
+            subiendo = null;
+            entregaDestino = null;
+            await cargar();
+        });
+
+        async function quitarActa(id) {
+            const e = entregas.find(x => x.id === id);
+            if (!e || !confirm(`¿Quitar el acta firmada de ${e.nombre}? El archivo se borra; la entrega se conserva.`)) return;
+            try {
+                await apiSend('../api/entregas.php', 'POST', { action: 'quitar_acta', id });
+                await cargar();
+            } catch (err) { alert('No se pudo quitar: ' + err.message); }
         }
 
         function redescargar(id) {

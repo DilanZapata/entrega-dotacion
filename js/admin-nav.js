@@ -3,6 +3,7 @@ function renderAdminNav(active) {
   const items = [
     { key: 'dashboard', href: 'dashboard.html', label: 'Inicio', icon: 'dashboard' },
     { key: 'periodos', href: 'periodos.html', label: 'Periodos', icon: 'event' },
+    { key: 'solicitudes', href: 'solicitudes.html', label: 'Solicitudes', icon: 'fact_check' },
     { key: 'inventario', href: 'inventario.html', label: 'Inventario', icon: 'inventory_2' },
     { key: 'entrega', href: 'entrega.html', label: 'Entregar', icon: 'assignment_turned_in' },
     { key: 'entregas', href: 'entregas.html', label: 'Historial', icon: 'history' },

@@ -1,0 +1,5 @@
+# Documentos escaneados y firmados (datos personales): nunca van al repositorio.
+uploads/**/*
+!uploads/**/
+!uploads/**/.htaccess
+.DS_Store

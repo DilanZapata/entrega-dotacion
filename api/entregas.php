@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/_lib.php';
 require_once __DIR__ . '/_inventario.php';
+require_once __DIR__ . '/_actas.php';
 
 require_admin();
 
@@ -21,8 +22,38 @@ if ($method === 'GET') {
     json_response($entregas);
 }
 
+// Adjuntar (o reemplazar) el acta ya firmada de una entrega: multipart/form-data.
+if ($method === 'POST' && stripos($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data') !== false) {
+    // Si el archivo supera post_max_size, PHP descarta todo el formulario y $_POST llega vacío.
+    if (!$_POST) json_error('El archivo es demasiado grande. El máximo es ' . ini_get('upload_max_filesize') . '.', 413);
+
+    $indice = array_search($_POST['id'] ?? '', array_column($entregas, 'id'), true);
+    if ($indice === false) json_error('Entrega no encontrada.', 404);
+
+    $anterior = $entregas[$indice]['acta_firmada'] ?? null;
+    $entregas[$indice]['acta_firmada'] = [
+        'archivo' => acta_guardar_archivo($entregas[$indice]['id']),
+        'fecha' => date('Y-m-d H:i:s'),
+    ];
+    write_json_file('entregas.json', $entregas);
+    acta_borrar_archivo($anterior);
+    json_response(['status' => 'success', 'entrega' => $entregas[$indice]]);
+}
+
 if ($method === 'POST') {
     $input = read_body();
+
+    // Quitar un acta firmada subida por error.
+    if (($input['action'] ?? '') === 'quitar_acta') {
+        $indice = array_search($input['id'] ?? '', array_column($entregas, 'id'), true);
+        if ($indice === false) json_error('Entrega no encontrada.', 404);
+        $anterior = $entregas[$indice]['acta_firmada'] ?? null;
+        unset($entregas[$indice]['acta_firmada']);
+        write_json_file('entregas.json', $entregas);
+        acta_borrar_archivo($anterior);
+        json_response(['status' => 'success']);
+    }
+
     $cedula = trim($input['cedula'] ?? '');
     $periodoId = trim($input['periodo_id'] ?? '');
     $items = $input['items_entregados'] ?? [];
@@ -59,6 +90,12 @@ if ($method === 'POST') {
         'fecha_entrega' => date('Y-m-d H:i:s'),
     ];
 
+    // Al corregir una entrega se conserva el acta firmada, pero queda marcada: lo firmado
+    // ya no corresponde a lo que dice el registro.
+    if ($indice !== -1 && !empty($entregas[$indice]['acta_firmada'])) {
+        $registro['acta_firmada'] = ['desactualizada' => true] + $entregas[$indice]['acta_firmada'];
+    }
+
     if ($indice !== -1) {
         $entregas[$indice] = $registro;
     } else {
@@ -93,6 +130,7 @@ if ($method === 'DELETE') {
 
     $filtered = array_values(array_filter($entregas, fn($e) => $e['id'] !== $id));
     write_json_file('entregas.json', $filtered);
+    acta_borrar_archivo($objetivo['acta_firmada'] ?? null);
     inv_reintegrar($objetivo['inventario_descontado'] ?? [], 'Entrega eliminada: ' . ($objetivo['nombre'] ?? ''));
 
     // Revertir el estado de la solicitud asociada a "pendiente".

@@ -4,6 +4,12 @@ FROM php:8.2-apache
 RUN sed -ri -e 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf \
     && a2enmod rewrite
 
+# Bloqueo adicional de data/ y uploads/ desde la configuración de Apache: los volúmenes ya
+# creados no reciben los .htaccess nuevos de la imagen.
+RUN printf '<DirectoryMatch "^/var/www/html/(data|uploads)(/|$)">\n    Require all denied\n</DirectoryMatch>\n' \
+        > /etc/apache2/conf-available/proteger-datos.conf \
+    && a2enconf proteger-datos
+
 COPY . /var/www/html/
 
 # El servidor web (www-data) necesita poder escribir los JSON en data/

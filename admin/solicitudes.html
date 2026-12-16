@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Solicitudes por Periodo - Admin Dotación</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;700;900&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { brand: { primary: '#f15a24' } } } } }
+    </script>
+    <style>body { font-family: 'Public Sans', sans-serif; background-color: #f8fafc; }</style>
+</head>
+<body class="min-h-screen text-slate-900">
+    <div id="adminNav"></div>
+
+    <main class="max-w-5xl mx-auto p-6 space-y-6">
+        <div class="flex items-center justify-between flex-wrap gap-3">
+            <div>
+                <h1 class="text-2xl font-black text-slate-800">Solicitudes por Periodo</h1>
+                <p class="text-slate-500 text-sm">Quién ya llenó el formulario, quién falta y qué pidió cada persona.</p>
+            </div>
+            <select id="selectPeriodo" aria-label="Periodo" class="rounded-xl border-slate-200 py-2.5 pl-3 pr-10 bg-white"></select>
+        </div>
+
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-3">
+            <div class="flex items-baseline justify-between gap-3">
+                <p id="avanceTexto" class="font-bold text-slate-800"></p>
+                <p id="avancePct" class="text-2xl font-black text-brand-primary"></p>
+            </div>
+            <div class="h-2.5 rounded-full bg-slate-100 overflow-hidden"><div id="avanceBarra" class="h-full bg-brand-primary rounded-full transition-all" style="width:0"></div></div>
+            <p id="notaPeriodo" class="hidden text-xs text-slate-500"></p>
+        </section>
+
+        <div id="filtros" class="flex flex-wrap gap-2"></div>
+
+        <div class="flex flex-wrap gap-2">
+            <input id="buscador" placeholder="Buscar por nombre, cédula o cargo..." class="flex-1 min-w-[220px] rounded-xl border-slate-200 py-2.5 px-3 text-sm">
+            <button id="btnCopiar" onclick="copiarFaltantes()" class="bg-white border border-slate-200 text-slate-700 font-bold px-3 py-2.5 rounded-xl text-sm flex items-center gap-1">
+                <span class="material-symbols-outlined text-base">content_copy</span> <span id="btnCopiarTexto">Copiar faltantes</span>
+            </button>
+            <button onclick="exportarExcel()" class="bg-green-600 text-white font-bold px-3 py-2.5 rounded-xl text-sm flex items-center gap-1">
+                <span class="material-symbols-outlined text-base">description</span> Excel
+            </button>
+        </div>
+
+        <div id="lista" class="space-y-2"></div>
+    </main>
+
+    <!-- Historial de una persona en todos los periodos -->
+    <div id="modal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="mNombre" class="bg-white rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col">
+            <div class="flex items-start justify-between gap-3 p-5 border-b border-slate-100">
+                <div>
+                    <h2 id="mNombre" class="text-lg font-bold"></h2>
+                    <p id="mDetalle" class="text-xs text-slate-500"></p>
+                </div>
+                <button onclick="cerrarHistorial()" aria-label="Cerrar" class="text-slate-400 hover:text-slate-600"><span class="material-symbols-outlined">close</span></button>
+            </div>
+            <div id="mPeriodos" class="overflow-y-auto p-5 space-y-3"></div>
+        </div>
+    </div>
+
+    <script src="../js/admin-guard.js"></script>
+    <script src="../js/admin-nav.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        renderAdminNav('solicitudes');
+
+        let periodos = [], empleados = [], solicitudes = [], entregas = [];
+        let filtro = 'todos';
+
+        const FILTROS = [
+            { clave: 'todos', texto: 'Todos', cumple: () => true },
+            { clave: 'llenaron', texto: 'Ya llenaron', cumple: p => !!p.solicitud },
+            { clave: 'faltan', texto: 'No han llenado', cumple: p => !p.solicitud && p.activo },
+            { clave: 'por_entregar', texto: 'Pidieron y falta entregar', cumple: p => p.solicitud && !p.entrega },
+            { clave: 'sin_firma', texto: 'Entregados sin acta firmada', cumple: p => p.entrega && !actaVigente(p.entrega) },
+        ];
+
+        const periodoId = () => document.getElementById('selectPeriodo').value;
+        const periodoActual = () => periodos.find(p => p.id === periodoId());
+        const actaVigente = e => !!e.acta_firmada && !e.acta_firmada.desactualizada;
+        const textoItems = items => (items || []).map(i => `${i.descripcion}${i.talla ? ' T.' + i.talla : ''} x${i.cantidad}`);
+        const chips = (items, clase) => textoItems(items).map(t => `<span class="px-2 py-0.5 rounded text-[11px] font-bold ${clase}">${esc(t)}</span>`).join('');
+
+        async function init() {
+            try {
+                [periodos, empleados, solicitudes, entregas] = await Promise.all([
+                    apiGet('../api/periodos.php'),
+                    apiGet('../api/empleados.php'),
+                    apiGet('../api/solicitudes.php'),
+                    apiGet('../api/entregas.php'),
+                ]);
+            } catch (e) {
+                document.getElementById('lista').innerHTML = `<p class="text-center text-red-600 py-10">No se pudo cargar la información: ${esc(e.message)}</p>`;
+                return;
+            }
+            const sel = document.getElementById('selectPeriodo');
+            sel.innerHTML = periodos.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.estado === 'activo' ? ' (activo)' : ''}</option>`).join('');
+            const activo = periodos.find(p => p.estado === 'activo');
+            if (activo) sel.value = activo.id;
+            sel.addEventListener('change', render);
+            document.getElementById('buscador').addEventListener('input', renderLista);
+            render();
+        }
+
+        // Todos los empleados activos, más quienes ya no lo están pero sí tienen registros en el periodo.
+        function personas() {
+            const pid = periodoId();
+            const sol = new Map(solicitudes.filter(s => s.periodo_id === pid).map(s => [s.cedula, s]));
+            const ent = new Map(entregas.filter(e => e.periodo_id === pid).map(e => [e.cedula, e]));
+            const armar = (datos, activo) => ({
+                cedula: datos.cedula, nombre: datos.nombre, cargo: datos.cargo, activo,
+                contratista: datos.tipo_vinculacion === 'CONTRATISTA',
+                solicitud: sol.get(datos.cedula) || null,
+                entrega: ent.get(datos.cedula) || null,
+            });
+            const lista = empleados.filter(e => e.activo).map(e => armar(e, true));
+            const incluidas = new Set(lista.map(p => p.cedula));
+            [...sol.values(), ...ent.values()].forEach(r => {
+                if (incluidas.has(r.cedula)) return;
+                incluidas.add(r.cedula);
+                lista.push(armar(r, false));
+            });
+            return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
+        }
+
+        function render() {
+            const lista = personas();
+            const llenaron = lista.filter(p => p.activo && p.solicitud).length;
+            const total = lista.filter(p => p.activo).length;
+            const pct = total ? Math.round(llenaron * 100 / total) : 0;
+            document.getElementById('avanceTexto').innerText = periodoActual()
+                ? `${llenaron} de ${total} empleados activos llenaron el formulario`
+                : 'Aún no hay periodos creados';
+            document.getElementById('avancePct').innerText = `${pct}%`;
+            document.getElementById('avanceBarra').style.width = `${pct}%`;
+
+            const nota = document.getElementById('notaPeriodo');
+            const cerrado = periodoActual() && periodoActual().estado !== 'activo';
+            nota.classList.toggle('hidden', !cerrado);
+            nota.innerText = cerrado ? 'Este periodo no está activo. "No han llenado" se calcula con los empleados activos de hoy, así que puede incluir a personas que ingresaron después.' : '';
+
+            document.getElementById('filtros').innerHTML = FILTROS.map(f => `
+                <button onclick="cambiarFiltro('${f.clave}')" aria-pressed="${filtro === f.clave}" class="px-3 py-2 rounded-xl text-sm font-bold border ${filtro === f.clave ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">
+                    ${f.texto} <span class="${filtro === f.clave ? 'text-slate-300' : 'text-slate-400'}">${lista.filter(f.cumple).length}</span>
+                </button>`).join('');
+            renderLista();
+        }
+
+        function cambiarFiltro(clave) { filtro = clave; render(); }
+
+        function visibles() {
+            const q = normTexto(document.getElementById('buscador').value);
+            const f = FILTROS.find(x => x.clave === filtro);
+            return personas().filter(f.cumple).filter(p => !q || normTexto(`${p.nombre} ${p.cedula} ${p.cargo}`).includes(q));
+        }
+
+        const etiqueta = (texto, clase) => `<span class="px-2 py-0.5 rounded text-[10px] font-black uppercase whitespace-nowrap ${clase}">${texto}</span>`;
+
+        function etiquetasEntrega(e, sinEntrega = '') {
+            if (!e) return sinEntrega;
+            if (actaVigente(e)) return etiqueta('Entregado', 'bg-green-100 text-green-700') + etiqueta('Acta firmada', 'bg-green-100 text-green-700');
+            return etiqueta('Entregado', 'bg-green-100 text-green-700') + etiqueta(e.acta_firmada ? 'Acta desactualizada' : 'Falta acta firmada', 'bg-amber-100 text-amber-700');
+        }
+
+        function renderLista() {
+            document.getElementById('lista').innerHTML = visibles().map(p => `
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="min-w-0 space-y-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <p class="font-bold text-sm text-slate-800">${esc(p.nombre)}</p>
+                            ${p.solicitud ? etiqueta('Llenó', 'bg-green-100 text-green-700') : etiqueta('No ha llenado', 'bg-red-100 text-red-700')}
+                            ${etiquetasEntrega(p.entrega)}
+                            ${p.activo ? '' : etiqueta('Inactivo', 'bg-slate-200 text-slate-600')}
+                            ${p.contratista ? etiqueta('Contratista', 'bg-blue-100 text-blue-700') : ''}
+                        </div>
+                        <p class="text-xs text-slate-500">C.C. ${esc(p.cedula)} · ${esc(p.cargo)}${p.solicitud ? ' · Pidió el ' + esc(p.solicitud.fecha_solicitud.slice(0, 16)) : ''}</p>
+                        ${p.solicitud ? `<div class="flex flex-wrap gap-1">${chips(p.solicitud.items, 'bg-orange-50 text-orange-700')}</div>` : ''}
+                    </div>
+                    <button data-cedula="${esc(p.cedula)}" onclick="verHistorial(this.dataset.cedula)" class="self-start sm:self-center shrink-0 flex items-center gap-1 bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded-xl">
+                        <span class="material-symbols-outlined text-base">history</span> Ver periodos
+                    </button>
+                </div>`).join('') || '<p class="text-center text-slate-400 py-10">No hay personas en este grupo.</p>';
+        }
+
+        // ---------- Historial por persona ----------
+        function verHistorial(cedula) {
+            const sols = solicitudes.filter(s => s.cedula === cedula);
+            const ents = entregas.filter(e => e.cedula === cedula);
+            const persona = empleados.find(e => e.cedula === cedula) || sols[0] || ents[0];
+            document.getElementById('mNombre').innerText = persona.nombre;
+            document.getElementById('mDetalle').innerText = `C.C. ${persona.cedula} · ${persona.cargo}`;
+
+            // Más reciente primero; al final, registros cuyo periodo ya fue eliminado.
+            const ids = [...periodos].reverse().map(p => p.id);
+            [...sols, ...ents].forEach(r => { if (!ids.includes(r.periodo_id)) ids.push(r.periodo_id); });
+
+            document.getElementById('mPeriodos').innerHTML = ids.map(id => {
+                const p = periodos.find(x => x.id === id);
+                const s = sols.find(x => x.periodo_id === id);
+                const e = ents.find(x => x.periodo_id === id);
+                return `
+                    <section class="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="font-bold text-sm">${p ? esc(p.nombre) : 'Periodo eliminado'}</h3>
+                            ${p?.estado === 'activo' ? etiqueta('Periodo activo', 'bg-slate-100 text-slate-600') : ''}
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold text-slate-600">Pidió${s ? ` <span class="font-normal text-slate-500">· ${esc(s.fecha_solicitud)}</span>` : ''}</p>
+                            ${s ? `<div class="flex flex-wrap gap-1">${chips(s.items, 'bg-orange-50 text-orange-700')}</div>` : '<p class="text-sm text-slate-400">No llenó el formulario.</p>'}
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold text-slate-600">Se le entregó${e ? ` <span class="font-normal text-slate-500">· ${esc(e.fecha_entrega)}</span>` : ''}</p>
+                            ${e ? `<div class="flex flex-wrap gap-1">${chips(e.items_entregados, 'bg-slate-100 text-slate-700')}</div>` : '<p class="text-sm text-slate-400">Sin entrega registrada.</p>'}
+                        </div>
+                        ${e ? `<div class="flex flex-wrap items-center gap-2">
+                            ${etiquetasEntrega(e)}
+                            ${e.acta_firmada
+                                ? `<a href="../api/acta_download.php?id=${encodeURIComponent(e.id)}" target="_blank" rel="noopener" class="text-xs font-bold text-orange-700 underline">Ver acta firmada</a>`
+                                : `<a href="entregas.html?periodo=${encodeURIComponent(id)}&buscar=${encodeURIComponent(cedula)}" class="text-xs font-bold text-orange-700 underline">Subir acta firmada</a>`}
+                        </div>` : ''}
+                    </section>`;
+            }).join('');
+            document.getElementById('modal').classList.remove('hidden');
+        }
+
+        function cerrarHistorial() { document.getElementById('modal').classList.add('hidden'); }
+        document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') cerrarHistorial(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarHistorial(); });
+
+        // ---------- Exportar ----------
+        async function copiarFaltantes() {
+            const faltan = personas().filter(FILTROS.find(f => f.clave === 'faltan').cumple);
+            if (!faltan.length) return alert('Nadie falta por llenar el formulario en este periodo.');
+            const texto = `Faltan por llenar la solicitud de dotación (${periodoActual().nombre}):\n` + faltan.map((p, i) => `${i + 1}. ${p.nombre}`).join('\n');
+            try {
+                await navigator.clipboard.writeText(texto);
+                const b = document.getElementById('btnCopiarTexto');
+                b.innerText = `Copiados ${faltan.length}`;
+                setTimeout(() => { b.innerText = 'Copiar faltantes'; }, 2000);
+            } catch (e) { alert('El navegador no permitió copiar. Usa el botón Excel.'); }
+        }
+
+        function exportarExcel() {
+            const filas = visibles();
+            if (!filas.length) return alert('No hay personas para exportar en este grupo.');
+            const f = FILTROS.find(x => x.clave === filtro);
+            const ws = XLSX.utils.aoa_to_sheet([
+                [`SOLICITUDES DE DOTACIÓN - ${periodoActual().nombre}`],
+                [`Grupo: ${f.texto} (${filas.length}) - Generado: ${new Date().toLocaleString()}`],
+                [],
+                ['Cédula', 'Nombre', 'Cargo', 'Llenó formulario', 'Fecha solicitud', 'Qué pidió', 'Fecha entrega', 'Qué se entregó', 'Acta firmada'],
+                ...filas.map(p => [
+                    p.cedula, p.nombre, p.cargo, p.solicitud ? 'Sí' : 'No',
+                    p.solicitud?.fecha_solicitud || '', textoItems(p.solicitud?.items).join(' / '),
+                    p.entrega?.fecha_entrega || '', textoItems(p.entrega?.items_entregados).join(' / '),
+                    !p.entrega ? '' : actaVigente(p.entrega) ? 'Sí' : p.entrega.acta_firmada ? 'Desactualizada' : 'No',
+                ]),
+            ]);
+            ws['!cols'] = [14, 36, 16, 16, 19, 60, 19, 60, 14].map(wch => ({ wch }));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Solicitudes');
+            XLSX.writeFile(wb, `Solicitudes_${periodoId()}_${filtro}.xlsx`);
+        }
+
+        init();
+    </script>
+</body>
+</html>
