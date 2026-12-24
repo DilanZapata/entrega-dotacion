@@ -1,5 +1,6 @@
 <?php
-// Equipos que se prestan (arnés, casco, eslinga...). Cada unidad se lleva por código propio.
+// Equipos de protección (arnés, casco, eslinga...) y herramientas que se prestan.
+// Cada unidad se lleva por código propio. Los registros sin categoría son equipos de protección.
 require_once __DIR__ . '/_lib.php';
 
 require_admin();
@@ -22,13 +23,14 @@ if ($method === 'POST' || $method === 'PUT') {
     $id = $input['id'] ?? '';
     $codigo = strtoupper(trim((string)($input['codigo'] ?? '')));
     $tipo = trim((string)($input['tipo'] ?? ''));
-    if ($codigo === '' || $tipo === '') json_error('El código y el tipo de equipo son obligatorios.');
+    if ($codigo === '' || $tipo === '') json_error('El código y el tipo son obligatorios.');
 
     foreach ($equipos as $e) {
-        if ($e['id'] !== $id && $e['codigo'] === $codigo) json_error('Ya existe un equipo con ese código.');
+        if ($e['id'] !== $id && $e['codigo'] === $codigo) json_error('Ya existe un equipo o herramienta con ese código.');
     }
 
     $datos = [
+        'categoria' => strtoupper((string)($input['categoria'] ?? '')) === 'HERRAMIENTA' ? 'HERRAMIENTA' : 'PROTECCION',
         'codigo' => $codigo,
         'tipo' => $tipo,
         'marca' => trim((string)($input['marca'] ?? '')),
@@ -66,11 +68,11 @@ if ($method === 'DELETE') {
     $id = $input['id'] ?? '';
     foreach ($equipos as $e) {
         if ($e['id'] === $id && $e['estado'] === 'prestado') {
-            json_error('Este equipo está prestado. Registra primero la devolución.');
+            json_error('Está prestado. Registra primero la devolución.');
         }
     }
     $filtrados = array_values(array_filter($equipos, fn($e) => $e['id'] !== $id));
-    if (count($filtrados) === count($equipos)) json_error('Equipo no encontrado.', 404);
+    if (count($filtrados) === count($equipos)) json_error('No se encontró.', 404);
     write_json_file('equipos.json', $filtrados);
     json_response(['status' => 'success']);
 }

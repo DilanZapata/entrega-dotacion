@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>Préstamo de Equipos - Admin Dotación</title>
+    <title>Préstamo de Equipos y Herramientas - Admin Dotación</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;700;900&display=swap" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
@@ -22,8 +22,8 @@
 
     <main class="max-w-4xl mx-auto p-6 space-y-8">
         <div>
-            <h1 class="text-2xl font-black text-slate-800">Préstamo de Equipos</h1>
-            <p class="text-slate-500 text-sm">Arnés, casco, eslinga y demás equipos que se prestan y se devuelven. Cada préstamo genera un acta con la actividad y el estado de cada equipo.</p>
+            <h1 class="text-2xl font-black text-slate-800">Préstamo de Equipos y Herramientas</h1>
+            <p class="text-slate-500 text-sm">Equipos de protección (arnés, casco, eslinga) y herramientas (pala, machete, taladro) que se prestan y se devuelven. Cada préstamo genera un acta con la actividad y el estado de cada elemento.</p>
         </div>
 
         <!-- Nuevo préstamo -->
@@ -45,7 +45,7 @@
 
             <div class="space-y-1">
                 <label class="text-sm font-medium text-slate-700">Actividad para la que se prestan</label>
-                <input id="fActividad" class="w-full rounded-xl border-slate-200 py-2.5 px-3" placeholder="Ej: Mantenimiento de techo de la bodega (trabajo en alturas)">
+                <input id="fActividad" class="w-full rounded-xl border-slate-200 py-2.5 px-3" placeholder="Ej: Mantenimiento del techo de la bodega, limpieza de potreros">
             </div>
             <div class="grid sm:grid-cols-3 gap-3">
                 <div class="space-y-1">
@@ -63,7 +63,7 @@
             </div>
 
             <div class="space-y-2">
-                <p class="text-sm font-medium text-slate-700">Equipos disponibles</p>
+                <p class="text-sm font-medium text-slate-700">Disponibles para prestar</p>
                 <div id="equiposDisponibles" class="space-y-2"></div>
             </div>
 
@@ -78,19 +78,25 @@
             <div id="listaActivos" class="space-y-2"></div>
         </section>
 
-        <!-- Equipos -->
+        <!-- Equipos y herramientas -->
         <section class="space-y-3">
             <div class="flex items-center justify-between">
-                <h2 class="text-sm font-black uppercase tracking-wider text-slate-500">Equipos registrados</h2>
-                <button onclick="abrirEquipo()" class="bg-slate-800 text-white text-sm font-bold px-3 py-2 rounded-xl flex items-center gap-1">
-                    <span class="material-symbols-outlined text-base">add</span> Equipo
-                </button>
+                <h2 class="text-sm font-black uppercase tracking-wider text-slate-500">Equipos y herramientas registrados</h2>
+                <div class="flex gap-2">
+                    <button onclick="abrirEquipo(null, 'PROTECCION')" class="bg-slate-800 text-white text-sm font-bold px-3 py-2 rounded-xl flex items-center gap-1">
+                        <span class="material-symbols-outlined text-base">add</span> Equipo
+                    </button>
+                    <button onclick="abrirEquipo(null, 'HERRAMIENTA')" class="bg-slate-800 text-white text-sm font-bold px-3 py-2 rounded-xl flex items-center gap-1">
+                        <span class="material-symbols-outlined text-base">add</span> Herramienta
+                    </button>
+                </div>
             </div>
             <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-black">
                         <tr>
                             <th class="text-left p-3">Código</th>
+                            <th class="text-left p-3">Categoría</th>
                             <th class="text-left p-3">Tipo</th>
                             <th class="text-left p-3">Marca / Serial</th>
                             <th class="text-left p-3">Última inspección</th>
@@ -115,6 +121,13 @@
         <div class="bg-white rounded-2xl w-full max-w-md p-6 space-y-4">
             <h2 id="modalEquipoTitulo" class="text-lg font-bold">Nuevo equipo</h2>
             <input type="hidden" id="eId">
+            <div class="space-y-1">
+                <label for="eCategoria" class="text-sm font-medium text-slate-700">Categoría</label>
+                <select id="eCategoria" onchange="actualizarSugerencias()" class="w-full rounded-xl border-slate-200 py-2.5 px-3 bg-white">
+                    <option value="PROTECCION">Equipo de protección</option>
+                    <option value="HERRAMIENTA">Herramienta</option>
+                </select>
+            </div>
             <div class="grid grid-cols-2 gap-3">
                 <div class="space-y-1">
                     <label class="text-sm font-medium text-slate-700">Código interno</label>
@@ -123,9 +136,7 @@
                 <div class="space-y-1">
                     <label class="text-sm font-medium text-slate-700">Tipo</label>
                     <input id="eTipo" list="tiposEquipo" class="w-full rounded-xl border-slate-200 py-2.5 px-3" placeholder="Ej: Arnés">
-                    <datalist id="tiposEquipo">
-                        <option value="Arnés de cuerpo completo"><option value="Casco"><option value="Eslinga"><option value="Línea de vida"><option value="Mosquetón"><option value="Arrestador de caídas">
-                    </datalist>
+                    <datalist id="tiposEquipo"></datalist>
                 </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
@@ -243,10 +254,20 @@
             document.getElementById('empleadoInfo').classList.add('hidden');
         }
 
+        // Los registrados antes de existir la categoría son equipos de protección.
+        const CATEGORIAS = [
+            { clave: 'PROTECCION', titulo: 'Equipos de protección', etiqueta: 'Protección', clase: 'bg-blue-100 text-blue-700', ejemplo: 'Ej: ARN-01',
+              nuevo: 'Nuevo equipo de protección', editar: 'Editar equipo de protección',
+              sugerencias: ['Arnés de cuerpo completo', 'Casco', 'Eslinga', 'Línea de vida', 'Mosquetón', 'Arrestador de caídas'] },
+            { clave: 'HERRAMIENTA', titulo: 'Herramientas', etiqueta: 'Herramienta', clase: 'bg-purple-100 text-purple-700', ejemplo: 'Ej: HER-01',
+              nuevo: 'Nueva herramienta', editar: 'Editar herramienta',
+              sugerencias: ['Pala', 'Machete', 'Guadaña', 'Motosierra', 'Taladro', 'Pulidora', 'Martillo', 'Llave', 'Carretilla', 'Escalera'] },
+        ];
+        const categoriaDe = e => CATEGORIAS[e.categoria === 'HERRAMIENTA' ? 1 : 0];
+
         // ---------- Nuevo préstamo ----------
-        function renderDisponibles() {
-            const disponibles = equipos.filter(e => e.estado === 'disponible');
-            document.getElementById('equiposDisponibles').innerHTML = disponibles.map(e => `
+        function filaDisponible(e) {
+            return `
                 <div class="border border-slate-100 rounded-xl p-3 fila-equipo" data-id="${esc(e.id)}">
                     <label class="flex items-center gap-3 cursor-pointer">
                         <input type="checkbox" class="rounded chk-equipo" onchange="this.closest('.fila-equipo').querySelector('.detalle-equipo').classList.toggle('hidden', !this.checked)">
@@ -258,13 +279,21 @@
                         </select>
                         <input class="sm:col-span-2 rounded-lg border-slate-200 py-1.5 px-2 text-sm inp-obs" placeholder="Observaciones del estado (opcional)">
                     </div>
-                </div>`).join('') || '<p class="text-sm text-slate-400">No hay equipos disponibles. Regístralos abajo en "Equipos registrados".</p>';
+                </div>`;
+        }
+
+        function renderDisponibles() {
+            const disponibles = equipos.filter(e => e.estado === 'disponible');
+            document.getElementById('equiposDisponibles').innerHTML = CATEGORIAS.map(c => {
+                const grupo = disponibles.filter(e => categoriaDe(e) === c);
+                return grupo.length ? `<p class="text-xs font-black uppercase tracking-wider text-slate-400 pt-1">${c.titulo}</p>${grupo.map(filaDisponible).join('')}` : '';
+            }).join('') || '<p class="text-sm text-slate-400">No hay nada disponible. Regístralo abajo en "Equipos y herramientas registrados".</p>';
         }
 
         async function registrarPrestamo() {
             if (!seleccionado) return alert('Selecciona el trabajador.');
             const actividad = document.getElementById('fActividad').value.trim();
-            if (!actividad) return alert('Indica la actividad para la que se prestan los equipos.');
+            if (!actividad) return alert('Indica la actividad para la que se hace el préstamo.');
 
             const items = [...document.querySelectorAll('.fila-equipo')]
                 .filter(f => f.querySelector('.chk-equipo').checked)
@@ -273,7 +302,7 @@
                     estado_entrega: f.querySelector('.sel-estado').value,
                     observaciones: f.querySelector('.inp-obs').value.trim(),
                 }));
-            if (!items.length) return alert('Marca al menos un equipo.');
+            if (!items.length) return alert('Marca al menos un equipo o herramienta.');
 
             const entrega = document.getElementById('fEntrega').value.trim();
             localStorage.setItem('prestamo_entrega', entrega);
@@ -325,7 +354,7 @@
         function renderPrestamos() {
             const activos = prestamos.filter(p => p.estado === 'activo');
             const devueltos = prestamos.filter(p => p.estado !== 'activo');
-            document.getElementById('listaActivos').innerHTML = activos.map(tarjetaPrestamo).join('') || '<p class="text-sm text-slate-400 bg-white rounded-2xl p-5 border border-slate-100">No hay equipos prestados en este momento.</p>';
+            document.getElementById('listaActivos').innerHTML = activos.map(tarjetaPrestamo).join('') || '<p class="text-sm text-slate-400 bg-white rounded-2xl p-5 border border-slate-100">No hay equipos ni herramientas prestados en este momento.</p>';
             document.getElementById('listaDevueltos').innerHTML = devueltos.map(tarjetaPrestamo).join('') || '<p class="text-sm text-slate-400">Aún no hay préstamos devueltos.</p>';
         }
 
@@ -336,7 +365,7 @@
 
         async function eliminarPrestamo(id) {
             const p = prestamos.find(x => x.id === id);
-            if (!p || !confirm(`¿Eliminar el préstamo de ${p.nombre}?${p.estado === 'activo' ? ' Los equipos volverán a quedar disponibles.' : ''}`)) return;
+            if (!p || !confirm(`¿Eliminar el préstamo de ${p.nombre}?${p.estado === 'activo' ? ' Lo prestado volverá a quedar disponible.' : ''}`)) return;
             try {
                 await apiSend('../api/prestamos.php', 'DELETE', { id });
                 await recargar();
@@ -383,7 +412,7 @@
             } catch (e) { alert('No se pudo registrar la devolución: ' + e.message); }
         }
 
-        // ---------- Equipos ----------
+        // ---------- Equipos y herramientas ----------
         const ETIQUETA_ESTADO = {
             disponible: ['Disponible', 'bg-green-100 text-green-700'],
             prestado: ['Prestado', 'bg-amber-100 text-amber-700'],
@@ -395,6 +424,7 @@
                 const [texto, clase] = ETIQUETA_ESTADO[e.estado] || [e.estado, 'bg-slate-100 text-slate-500'];
                 return `<tr class="border-t border-slate-100">
                     <td class="p-3 font-mono font-bold">${esc(e.codigo)}</td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-black uppercase ${categoriaDe(e).clase}">${categoriaDe(e).etiqueta}</span></td>
                     <td class="p-3">${esc(e.tipo)}</td>
                     <td class="p-3 text-slate-500">${esc([e.marca, e.serial].filter(Boolean).join(' / ')) || '—'}</td>
                     <td class="p-3 text-slate-500">${esc(e.fecha_ultima_inspeccion) || '—'}</td>
@@ -404,12 +434,22 @@
                         <button onclick='eliminarEquipo(${JSON.stringify(e.id)})' class="p-1.5 rounded-lg hover:bg-red-50 text-red-500"><span class="material-symbols-outlined text-base">delete</span></button>
                     </td>
                 </tr>`;
-            }).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-8">Aún no hay equipos. Agrega cada arnés, casco o eslinga con su código.</td></tr>';
+            }).join('') || '<tr><td colspan="7" class="text-center text-slate-400 py-8">Aún no hay nada registrado. Agrega cada equipo o herramienta con su código.</td></tr>';
         }
 
-        function abrirEquipo(id) {
+        function actualizarSugerencias() {
+            const c = CATEGORIAS.find(x => x.clave === document.getElementById('eCategoria').value);
+            document.getElementById('tiposEquipo').innerHTML = c.sugerencias.map(t => `<option value="${t}">`).join('');
+            document.getElementById('eCodigo').placeholder = c.ejemplo;
+            document.getElementById('eTipo').placeholder = 'Ej: ' + c.sugerencias[0];
+        }
+
+        function abrirEquipo(id, categoria = 'PROTECCION') {
             const e = equipos.find(x => x.id === id);
-            document.getElementById('modalEquipoTitulo').innerText = e ? 'Editar equipo' : 'Nuevo equipo';
+            const c = e ? categoriaDe(e) : CATEGORIAS.find(x => x.clave === categoria);
+            document.getElementById('eCategoria').value = c.clave;
+            actualizarSugerencias();
+            document.getElementById('modalEquipoTitulo').innerText = e ? c.editar : c.nuevo;
             document.getElementById('eId').value = e ? e.id : '';
             document.getElementById('eCodigo').value = e ? e.codigo : '';
             document.getElementById('eTipo').value = e ? e.tipo : '';
@@ -426,6 +466,7 @@
             const id = document.getElementById('eId').value;
             const payload = {
                 id,
+                categoria: document.getElementById('eCategoria').value,
                 codigo: document.getElementById('eCodigo').value.trim(),
                 tipo: document.getElementById('eTipo').value.trim(),
                 marca: document.getElementById('eMarca').value.trim(),
@@ -444,7 +485,7 @@
 
         async function eliminarEquipo(id) {
             const e = equipos.find(x => x.id === id);
-            if (!e || !confirm(`¿Eliminar el equipo ${e.codigo} (${e.tipo})?`)) return;
+            if (!e || !confirm(`¿Eliminar ${e.codigo} (${e.tipo})?`)) return;
             try {
                 await apiSend('../api/equipos.php', 'DELETE', { id });
                 await recargar();

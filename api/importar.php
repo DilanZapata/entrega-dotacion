@@ -7,9 +7,9 @@ require_admin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_error('Método no soportado.', 405);
 
 $input = read_body();
-$nombrePeriodo = trim((string)($input['periodo']['nombre'] ?? ''));
+$periodoPedido = is_array($input['periodo'] ?? null) ? $input['periodo'] : [];
 $personas = $input['personas'] ?? [];
-if ($nombrePeriodo === '') json_error('Falta el nombre del periodo.');
+if (empty($periodoPedido['id']) && trim((string)($periodoPedido['nombre'] ?? '')) === '') json_error('Elige el periodo o escribe el nombre del periodo nuevo.');
 if (!is_array($personas) || !$personas) json_error('El archivo no trae solicitudes.');
 
 // ---- Validar todo antes de escribir: o se carga completo o no se carga nada ----
@@ -49,30 +49,43 @@ $periodos = read_json_file('periodos.json');
 $empleados = read_json_file('empleados.json');
 $solicitudes = read_json_file('solicitudes.json');
 $config = read_json_file('config.json');
-$r = ['periodo_creado' => false, 'empleados_nuevos' => 0, 'empleados_actualizados' => 0,
+$r = ['periodo_creado' => false, 'periodo_nombre' => '', 'empleados_nuevos' => 0, 'empleados_actualizados' => 0,
       'solicitudes_nuevas' => 0, 'solicitudes_reemplazadas' => 0, 'solicitudes_omitidas' => 0, 'tipos_agregados' => 0];
 
-// ---- Periodo: se reutiliza el que tenga el mismo nombre ----
-$norm = fn($s) => strtolower(preg_replace('/\s+/', ' ', trim((string)$s)));
+// ---- Periodo: el que eligió el administrador, o uno nuevo ----
+$norm = function ($s) {
+    $s = preg_replace('/\s+/', ' ', trim((string)$s));
+    return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+};
 $periodoId = null;
-foreach ($periodos as $p) {
-    if ($norm($p['nombre']) === $norm($nombrePeriodo)) { $periodoId = $p['id']; break; }
-}
-if ($periodoId === null) {
-    $activar = !empty($input['periodo']['activar']);
+if (!empty($periodoPedido['id'])) {
+    foreach ($periodos as $p) {
+        if ($p['id'] === $periodoPedido['id']) { $periodoId = $p['id']; $r['periodo_nombre'] = $p['nombre']; break; }
+    }
+    if ($periodoId === null) json_error('El periodo elegido ya no existe. Recarga la página.', 404);
+} else {
+    $nombrePeriodo = trim((string)$periodoPedido['nombre']);
+    foreach ($periodos as $p) {
+        if ($norm($p['nombre']) === $norm($nombrePeriodo)) json_error("Ya existe un periodo llamado \"{$p['nombre']}\". Elígelo en la lista.");
+    }
+    $activar = !empty($periodoPedido['activar']);
     if ($activar) {
         foreach ($periodos as &$p) { if ($p['estado'] === 'activo') $p['estado'] = 'cerrado'; }
         unset($p);
     }
     $fecha = fn($v) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$v) ? $v : '';
+    $inicio = $fecha($periodoPedido['fecha_inicio'] ?? '');
+    $fin = $fecha($periodoPedido['fecha_fin'] ?? '');
+    if ($inicio && $fin && $fin < $inicio) json_error('La fecha de fin del periodo es anterior a la de inicio.');
     $periodoId = uuid_v4();
     $periodos[] = [
         'id' => $periodoId, 'nombre' => $nombrePeriodo, 'estado' => $activar ? 'activo' : 'planificado',
-        'fecha_inicio' => $fecha($input['periodo']['fecha_inicio'] ?? ''),
-        'fecha_fin' => $fecha($input['periodo']['fecha_fin'] ?? ''),
+        'fecha_inicio' => $inicio,
+        'fecha_fin' => $fin,
         'creado' => date('Y-m-d H:i:s'),
     ];
     $r['periodo_creado'] = true;
+    $r['periodo_nombre'] = $nombrePeriodo;
 }
 
 // ---- Empleados ----

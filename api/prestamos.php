@@ -1,5 +1,5 @@
 <?php
-// Préstamo de equipos a trabajadores: entrega (con estado y actividad) y devolución.
+// Préstamo de equipos de protección y herramientas: entrega (con estado y actividad) y devolución.
 require_once __DIR__ . '/_lib.php';
 
 require_admin();
@@ -63,8 +63,8 @@ if ($method === 'POST') {
     $actividad = trim((string)($input['actividad'] ?? ''));
     $solicitados = $input['items'] ?? [];
     if ($cedula === '') json_error('Selecciona el trabajador.');
-    if ($actividad === '') json_error('Indica la actividad para la que se prestan los equipos.');
-    if (!$solicitados) json_error('Selecciona al menos un equipo.');
+    if ($actividad === '') json_error('Indica la actividad para la que se hace el préstamo.');
+    if (!$solicitados) json_error('Selecciona al menos un equipo o herramienta.');
 
     $porId = [];
     foreach ($equipos as $e) $porId[$e['id']] = $e;
@@ -73,10 +73,11 @@ if ($method === 'POST') {
     $nuevosEstados = [];
     foreach ($solicitados as $s) {
         $e = $porId[$s['equipo_id'] ?? ''] ?? null;
-        if (!$e) json_error('Uno de los equipos seleccionados ya no existe.');
-        if ($e['estado'] !== 'disponible') json_error("El equipo {$e['codigo']} no está disponible.");
+        if (!$e) json_error('Uno de los elementos seleccionados ya no existe.');
+        if ($e['estado'] !== 'disponible') json_error("{$e['codigo']} ({$e['tipo']}) no está disponible.");
         $items[] = [
             'equipo_id' => $e['id'],
+            'categoria' => $e['categoria'] ?? 'PROTECCION',
             'codigo' => $e['codigo'],
             'tipo' => $e['tipo'],
             'marca' => $e['marca'],

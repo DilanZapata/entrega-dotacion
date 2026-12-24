@@ -1,6 +1,6 @@
-// Genera el Acta de Entrega de Equipos en Préstamo (arnés, casco, eslinga, etc.).
-// Deja constancia de la actividad, el código/serial de cada equipo y su estado al
-// entregar y al devolver.
+// Genera el Acta de Préstamo de equipos de protección (arnés, casco, eslinga...) y/o
+// herramientas. Deja constancia de la actividad, el código/serial de cada elemento y su
+// estado al entregar y al devolver. El título y los compromisos se ajustan a lo prestado.
 // Requiere: jsPDF + jspdf-autotable (CDN), js/app.js y js/logo.js cargados antes.
 
 function generarActaPrestamo(prestamo) {
@@ -16,6 +16,16 @@ function generarActaPrestamo(prestamo) {
   const gray = [90, 90, 90];
   const dark = [30, 30, 30];
   const devuelto = prestamo.estado === 'devuelto';
+  const items = prestamo.items || [];
+  const hayHerramientas = items.some(it => it.categoria === 'HERRAMIENTA');
+  const hayProteccion = items.some(it => it.categoria !== 'HERRAMIENTA');
+  const soloHerramientas = hayHerramientas && !hayProteccion;
+  // Título, subtítulo, cómo se nombra lo prestado, título de la tabla de entrega y encabezado de su columna.
+  const [titulo, subtitulo, objeto, seccionEntrega, columna] = hayHerramientas && hayProteccion
+    ? ['ACTA DE ENTREGA DE EQUIPOS Y HERRAMIENTAS EN PRÉSTAMO', 'Equipos de protección y herramientas de trabajo', 'los equipos y herramientas', 'EQUIPOS Y HERRAMIENTAS ENTREGADOS', 'ELEMENTO']
+    : soloHerramientas
+      ? ['ACTA DE ENTREGA DE HERRAMIENTAS EN PRÉSTAMO', 'Herramientas de trabajo', 'las herramientas', 'HERRAMIENTAS ENTREGADAS', 'HERRAMIENTA']
+      : ['ACTA DE ENTREGA DE EQUIPOS EN PRÉSTAMO', 'Equipos de protección y trabajo seguro', 'los equipos', 'EQUIPOS ENTREGADOS', 'EQUIPO'];
 
   const tituloSeccion = (texto, y) => {
     doc.setFillColor(...blue);
@@ -44,11 +54,12 @@ function generarActaPrestamo(prestamo) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(...dark);
-  doc.text('ACTA DE ENTREGA DE EQUIPOS EN PRÉSTAMO', pageWidth / 2 + 8, y - 1, { align: 'center' });
+  doc.setFontSize(titulo.length > 45 ? 11 : 13);
+  doc.text(titulo, pageWidth / 2 + 8, y - 1, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...gray);
-  doc.text('Equipos de protección y trabajo seguro', pageWidth / 2 + 8, y + 4, { align: 'center' });
+  doc.text(subtitulo, pageWidth / 2 + 8, y + 4, { align: 'center' });
 
   y += 10;
   doc.setDrawColor(...blue);
@@ -65,12 +76,12 @@ function generarActaPrestamo(prestamo) {
   y += 7;
 
   const vinculacion = prestamo.vinculacion === 'CONTRATISTA' ? ' (contratista)' : '';
-  const parrafo = `Con la presente acta se hace entrega, en calidad de préstamo, de los equipos relacionados a continuación al trabajador ${prestamo.nombre}${vinculacion}, identificado con cédula de ciudadanía ${prestamo.cedula}, quien desempeña el cargo de ${prestamo.cargo}.`;
+  const parrafo = `Con la presente acta se hace entrega, en calidad de préstamo, de ${objeto} ${soloHerramientas ? 'relacionadas' : 'relacionados'} a continuación al trabajador ${prestamo.nombre}${vinculacion}, identificado con cédula de ciudadanía ${prestamo.cedula}, quien desempeña el cargo de ${prestamo.cargo}.`;
   let lines = doc.splitTextToSize(parrafo, contentWidth);
   doc.text(lines, marginLeft, y);
   y += lines.length * 4.8 + 4;
 
-  tituloSeccion('ACTIVIDAD PARA LA QUE SE PRESTAN LOS EQUIPOS', y);
+  tituloSeccion(`ACTIVIDAD PARA LA QUE SE PRESTAN ${objeto.toUpperCase()}`, y);
   y += 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -88,14 +99,14 @@ function generarActaPrestamo(prestamo) {
   doc.text(prestamo.fecha_devolucion_prevista || '______________', marginLeft + 131, y);
   y += 9;
 
-  // ---- Equipos entregados ----
-  tituloSeccion('EQUIPOS ENTREGADOS Y ESTADO AL MOMENTO DE LA ENTREGA', y);
+  // ---- Elementos entregados ----
+  tituloSeccion(`${seccionEntrega} Y ESTADO AL MOMENTO DE LA ENTREGA`, y);
   y += 4;
   doc.autoTable({
     startY: y,
     margin: { left: marginLeft, right: marginRight },
-    head: [['ÍTEM', 'EQUIPO', 'CÓDIGO', 'MARCA / SERIAL', 'ESTADO', 'OBSERVACIONES']],
-    body: (prestamo.items || []).map((it, i) => [
+    head: [['ÍTEM', columna, 'CÓDIGO', 'MARCA / SERIAL', 'ESTADO', 'OBSERVACIONES']],
+    body: items.map((it, i) => [
       String(i + 1),
       it.tipo || '',
       it.codigo || '',
@@ -123,9 +134,13 @@ function generarActaPrestamo(prestamo) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.8);
   const compromisos = [
-    'Usar los equipos únicamente para la actividad indicada en esta acta y de acuerdo con la capacitación recibida.',
-    'Inspeccionarlos antes de cada uso e informar de inmediato cualquier daño, defecto o caída que hayan soportado. Un equipo que haya detenido una caída o presente daños no debe volver a usarse.',
-    'Cuidarlos, no modificarlos ni prestarlos a terceros, y devolverlos al terminar la actividad en el estado en que los recibió, salvo el desgaste normal por el uso.',
+    `Usar ${objeto} únicamente para la actividad indicada en esta acta y de acuerdo con la capacitación recibida.`,
+    hayProteccion
+      ? 'Inspeccionarlos antes de cada uso e informar de inmediato cualquier daño, defecto o caída que hayan soportado. Un equipo de protección que haya detenido una caída o presente daños no debe volver a usarse.'
+      : 'Revisarlas antes de cada uso e informar de inmediato cualquier daño o defecto. No usar una herramienta dañada.',
+    soloHerramientas
+      ? 'Cuidarlas, no modificarlas ni prestarlas a terceros, y devolverlas al terminar la actividad en el estado en que las recibió, salvo el desgaste normal por el uso.'
+      : 'Cuidarlos, no modificarlos ni prestarlos a terceros, y devolverlos al terminar la actividad en el estado en que los recibió, salvo el desgaste normal por el uso.',
   ];
   compromisos.forEach((c) => {
     lines = doc.splitTextToSize(`•  ${c}`, contentWidth - 3);
@@ -135,7 +150,8 @@ function generarActaPrestamo(prestamo) {
   y += 1;
   doc.setFontSize(7.8);
   doc.setTextColor(...gray);
-  lines = doc.splitTextToSize('Referencia: Decreto 1072 de 2015, artículo 2.2.4.6.10 (responsabilidades de los trabajadores) y Resolución 4272 de 2021 (requisitos mínimos de seguridad para trabajo en alturas).', contentWidth);
+  lines = doc.splitTextToSize('Referencia: Decreto 1072 de 2015, artículo 2.2.4.6.10 (responsabilidades de los trabajadores)'
+    + (hayProteccion ? ' y Resolución 4272 de 2021 (requisitos mínimos de seguridad para trabajo en alturas).' : '.'), contentWidth);
   doc.text(lines, marginLeft, y);
   y += lines.length * 3.6 + 3;
   doc.setTextColor(...dark);
@@ -160,14 +176,14 @@ function generarActaPrestamo(prestamo) {
   y += 9;
 
   // ---- Devolución ----
-  y = asegurarEspacio(y, 11 + (prestamo.items || []).length * 6.5 + 31);
-  tituloSeccion('DEVOLUCIÓN DE LOS EQUIPOS', y);
+  y = asegurarEspacio(y, 11 + items.length * 6.5 + 31);
+  tituloSeccion(`DEVOLUCIÓN DE ${objeto.toUpperCase()}`, y);
   y += 4;
   doc.autoTable({
     startY: y,
     margin: { left: marginLeft, right: marginRight },
-    head: [['ÍTEM', 'EQUIPO', 'CÓDIGO', 'ESTADO AL DEVOLVER', 'OBSERVACIONES']],
-    body: (prestamo.items || []).map((it, i) => [
+    head: [['ÍTEM', columna, 'CÓDIGO', 'ESTADO AL DEVOLVER', 'OBSERVACIONES']],
+    body: items.map((it, i) => [
       String(i + 1),
       it.tipo || '',
       it.codigo || '',

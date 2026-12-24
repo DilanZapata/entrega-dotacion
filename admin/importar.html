@@ -19,7 +19,7 @@
     <main class="max-w-4xl mx-auto p-6 space-y-6">
         <div>
             <h1 class="text-2xl font-black text-slate-800">Cargar desde un Informe</h1>
-            <p class="text-slate-500 text-sm">Sube el Excel "Informe para Proveedor" que genera este sistema. Se cargan el periodo, los empleados que falten, lo que pidió cada uno y los tipos de camisa que falten en el catálogo.</p>
+            <p class="text-slate-500 text-sm">Sube el Excel "Informe para Proveedor" que genera este sistema. Se registran los trabajadores que falten y lo que pidió cada uno, en el periodo que elijas.</p>
         </div>
 
         <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
@@ -30,13 +30,19 @@
 
         <div id="revision" class="hidden space-y-6">
             <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-4">
-                <h2 class="font-bold text-slate-800">Esto es lo que se va a cargar</h2>
-                <ul id="resumen" class="text-sm text-slate-700 space-y-1 list-disc pl-5"></ul>
-                <div id="periodoNuevo" class="hidden grid sm:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                    <label for="selPeriodo" class="text-sm font-bold text-slate-700">Cargar las solicitudes en el periodo</label>
+                    <select id="selPeriodo" onchange="renderRevision()" class="w-full rounded-xl border-slate-200 py-2.5 px-3 bg-white"></select>
+                    <p id="avisoPeriodo" class="hidden text-xs text-amber-700"></p>
+                </div>
+                <div id="periodoNuevo" class="hidden grid sm:grid-cols-2 gap-3 border border-slate-100 rounded-xl p-3">
+                    <label class="sm:col-span-2 text-sm font-medium text-slate-700">Nombre del periodo nuevo<input id="fNombre" class="mt-1 w-full rounded-xl border-slate-200 py-2.5 px-3"></label>
                     <label class="text-sm font-medium text-slate-700">Inicio del periodo<input id="fInicio" type="date" class="mt-1 w-full rounded-xl border-slate-200 py-2.5 px-3"></label>
                     <label class="text-sm font-medium text-slate-700">Fin del periodo<input id="fFin" type="date" class="mt-1 w-full rounded-xl border-slate-200 py-2.5 px-3"></label>
                     <label class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700"><input id="chkActivar" type="checkbox" checked class="rounded"> Dejarlo como periodo activo (cierra el que esté activo ahora)</label>
                 </div>
+                <h2 class="font-bold text-slate-800 pt-2">Esto es lo que se va a cargar</h2>
+                <ul id="resumen" class="text-sm text-slate-700 space-y-1 list-disc pl-5"></ul>
                 <label id="opActualizar" class="hidden flex items-center gap-2 text-sm text-slate-700"><input id="chkActualizar" type="checkbox" class="rounded"> <span id="txtActualizar"></span></label>
                 <label id="opReemplazar" class="hidden flex items-center gap-2 text-sm text-slate-700"><input id="chkReemplazar" type="checkbox" class="rounded"> <span id="txtReemplazar"></span></label>
                 <button id="btnCargar" onclick="cargar()" class="bg-brand-primary text-white font-bold px-5 py-3 rounded-xl shadow disabled:opacity-60">Cargar al sistema</button>
@@ -62,6 +68,8 @@
     <script>
         renderAdminNav('solicitudes');
         let informe = null;
+        let datos = null;   // periodos, empleados, config y solicitudes actuales
+        const NUEVO = '__nuevo__';
         const ver = (id, si) => document.getElementById(id).classList.toggle('hidden', !si);
         const li = textos => textos.filter(Boolean).map(t => `<li>${esc(t)}</li>`).join('');
 
@@ -118,7 +126,30 @@
         async function revisar() {
             const [periodos, empleados, config, solicitudes] = await Promise.all(
                 ['periodos', 'empleados', 'config', 'solicitudes'].map(r => apiGet(`../api/${r}.php`)));
-            const periodo = periodos.find(p => normTexto(p.nombre) === normTexto(informe.periodo));
+            datos = { periodos, empleados, config, solicitudes };
+
+            // Por defecto: el periodo con el mismo nombre del informe, si existe; si no, el activo.
+            const sel = document.getElementById('selPeriodo');
+            sel.innerHTML = periodos.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.estado === 'activo' ? ' (activo)' : ''}</option>`).join('')
+                + `<option value="${NUEVO}">Crear un periodo nuevo…</option>`;
+            const igual = periodos.find(p => normTexto(p.nombre) === normTexto(informe.periodo));
+            sel.value = (igual || periodos.find(p => p.estado === 'activo') || { id: NUEVO }).id;
+            document.getElementById('fNombre').value = informe.periodo;
+            document.getElementById('chkActualizar').checked = document.getElementById('chkReemplazar').checked = false;
+            renderRevision();
+            ver('revision', true);
+        }
+
+        function renderRevision() {
+            const { periodos, empleados, config, solicitudes } = datos;
+            const elegido = document.getElementById('selPeriodo').value;
+            const periodo = periodos.find(p => p.id === elegido) || null;
+            ver('periodoNuevo', !periodo);
+            const aviso = document.getElementById('avisoPeriodo');
+            aviso.innerText = periodo && normTexto(periodo.nombre) !== normTexto(informe.periodo)
+                ? `El archivo es del "${informe.periodo}" y lo vas a cargar en "${periodo.nombre}".` : '';
+            ver('avisoPeriodo', aviso.innerText);
+
             const actuales = new Map(empleados.map(e => [e.cedula, e]));
             const cambios = p => { const a = actuales.get(p.cedula); return a ? ['nombre', 'cargo', 'genero'].filter(c => a[c] !== p[c]) : []; };
             const nuevos = informe.personas.filter(p => !actuales.has(p.cedula));
@@ -130,17 +161,16 @@
             }));
 
             document.getElementById('resumen').innerHTML = li([
-                `${informe.periodo} (${periodo ? 'ya existe, se usa ese' : 'se crea'})`,
+                periodo ? `Periodo: ${periodo.nombre}` : 'Periodo: se crea uno nuevo',
                 `Solicitudes: ${informe.personas.length}`,
                 `Empleados: ${nuevos.length} nuevos, ${informe.personas.length - nuevos.length} ya registrados`,
                 tipos.size ? `Catálogo: se agregan ${[...tipos].join(', ')}` : 'Catálogo: sin cambios',
             ]);
-            ver('periodoNuevo', !periodo);
             ver('opActualizar', distintos.length);
             document.getElementById('txtActualizar').innerText = `Actualizar nombre, cargo o género de ${distintos.length} empleado(s) con los datos del archivo`;
             ver('opReemplazar', yaPidieron.length);
             document.getElementById('txtReemplazar').innerText = `Reemplazar ${yaPidieron.length} solicitud(es) que ya existen en este periodo. Sin marcar, se conservan las actuales.`;
-            document.getElementById('chkActualizar').checked = document.getElementById('chkReemplazar').checked = false;
+            if (!yaPidieron.length) document.getElementById('chkReemplazar').checked = false;
 
             document.getElementById('tabla').innerHTML = informe.personas.map(p => `
                 <tr class="border-t border-slate-100 align-top">
@@ -148,7 +178,6 @@
                     <td class="p-3 text-xs">${p.items.map(i => esc(`${i.descripcion} T.${i.talla} x${i.cantidad}`)).join('<br>')}</td>
                     <td class="p-3 text-xs font-bold whitespace-nowrap">${!actuales.has(p.cedula) ? '<span class="text-green-700">Nuevo</span>' : cambios(p).length ? `<span class="text-amber-700">Difiere: ${cambios(p).join(', ')}</span>` : '<span class="text-slate-500">Ya registrado</span>'}</td>
                 </tr>`).join('');
-            ver('revision', true);
         }
 
         async function cargar() {
@@ -156,14 +185,19 @@
             const marcado = id => document.getElementById(id).checked;
             btn.disabled = true;
             try {
+                const elegido = document.getElementById('selPeriodo').value;
+                const periodo = elegido === NUEVO
+                    ? { nuevo: true, nombre: document.getElementById('fNombre').value.trim(), fecha_inicio: document.getElementById('fInicio').value, fecha_fin: document.getElementById('fFin').value, activar: marcado('chkActivar') }
+                    : { id: elegido };
+                if (periodo.nuevo && !periodo.nombre) throw new Error('Escribe el nombre del periodo nuevo.');
                 const { resultado: r } = await apiSend('../api/importar.php', 'POST', {
-                    periodo: { nombre: informe.periodo, fecha_inicio: document.getElementById('fInicio').value, fecha_fin: document.getElementById('fFin').value, activar: marcado('chkActivar') },
+                    periodo,
                     personas: informe.personas,
                     actualizar_empleados: marcado('chkActualizar'),
                     reemplazar_solicitudes: marcado('chkReemplazar'),
                 });
                 document.getElementById('resultado').innerHTML = li([
-                    `${informe.periodo}: ${r.periodo_creado ? 'creado' : 'se usó el existente'}`,
+                    `Periodo: ${r.periodo_nombre}${r.periodo_creado ? ' (creado)' : ''}`,
                     `Solicitudes cargadas: ${r.solicitudes_nuevas + r.solicitudes_reemplazadas}`,
                     r.solicitudes_omitidas && `Solicitudes que ya existían y se conservaron: ${r.solicitudes_omitidas}`,
                     `Empleados creados: ${r.empleados_nuevos}`,
