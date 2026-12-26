@@ -66,13 +66,59 @@
         </div>
     </div>
 
+    <!-- Editar / registrar la solicitud de una persona -->
+    <div id="modalEditar" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="eNombre" class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+            <div class="flex items-start justify-between gap-3 p-5 border-b border-slate-100">
+                <div>
+                    <h2 id="eTitulo" class="text-xs font-black uppercase tracking-wider text-brand-primary"></h2>
+                    <p id="eNombre" class="text-lg font-bold"></p>
+                    <p id="eDetalle" class="text-xs text-slate-500"></p>
+                </div>
+                <button onclick="cerrarEditor()" aria-label="Cerrar" class="text-slate-400 hover:text-slate-600"><span class="material-symbols-outlined">close</span></button>
+            </div>
+            <div class="overflow-y-auto p-5 space-y-3">
+                <p id="eAviso" class="hidden text-xs bg-amber-50 text-amber-800 rounded-xl p-3"></p>
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-[540px] text-sm">
+                        <thead>
+                            <tr class="text-left text-[11px] uppercase text-slate-500">
+                                <th class="p-1.5 w-32">Categoría</th>
+                                <th class="p-1.5">Prenda</th>
+                                <th class="p-1.5 w-28">Talla</th>
+                                <th class="p-1.5 w-20">Cant.</th>
+                                <th class="p-1.5 w-8"><span class="sr-only">Quitar</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="eFilas"></tbody>
+                    </table>
+                </div>
+                <button onclick="agregarFilaEditor()" class="text-brand-primary text-sm font-bold flex items-center gap-1">
+                    <span class="material-symbols-outlined text-base">add</span> Agregar prenda
+                </button>
+                <p id="eLimite" class="text-xs text-slate-500"></p>
+                <p id="eError" role="alert" class="hidden text-sm text-red-600"></p>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 p-5 border-t border-slate-100">
+                <button id="eEliminar" onclick="eliminarSolicitud()" class="text-red-600 text-sm font-bold flex items-center gap-1">
+                    <span class="material-symbols-outlined text-base">delete</span> Eliminar solicitud
+                </button>
+                <div class="flex gap-2 ml-auto">
+                    <button onclick="cerrarEditor()" class="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 bg-slate-100">Cancelar</button>
+                    <button id="eGuardar" onclick="guardarSolicitud()" class="px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-brand-primary">Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="eListas" class="hidden"></div>
+
     <script src="../js/admin-guard.js"></script>
     <script src="../js/admin-nav.js"></script>
     <script src="../js/app.js"></script>
     <script>
         renderAdminNav('solicitudes');
 
-        let periodos = [], empleados = [], solicitudes = [], entregas = [];
+        let periodos = [], empleados = [], solicitudes = [], entregas = [], config = null;
         let filtro = 'todos';
 
         const FILTROS = [
@@ -91,11 +137,12 @@
 
         async function init() {
             try {
-                [periodos, empleados, solicitudes, entregas] = await Promise.all([
+                [periodos, empleados, solicitudes, entregas, config] = await Promise.all([
                     apiGet('../api/periodos.php'),
                     apiGet('../api/empleados.php'),
                     apiGet('../api/solicitudes.php'),
                     apiGet('../api/entregas.php'),
+                    apiGet('../api/config.php'),
                 ]);
             } catch (e) {
                 document.getElementById('lista').innerHTML = `<p class="text-center text-red-600 py-10">No se pudo cargar la información: ${esc(e.message)}</p>`;
@@ -181,13 +228,178 @@
                             ${p.activo ? '' : etiqueta('Inactivo', 'bg-slate-200 text-slate-600')}
                             ${p.contratista ? etiqueta('Contratista', 'bg-blue-100 text-blue-700') : ''}
                         </div>
-                        <p class="text-xs text-slate-500">C.C. ${esc(p.cedula)} · ${esc(p.cargo)}${p.solicitud ? (p.solicitud.importada ? ' · Cargada de un informe el ' : ' · Pidió el ') + esc(p.solicitud.fecha_solicitud.slice(0, 16)) : ''}</p>
+                        <p class="text-xs text-slate-500">C.C. ${esc(p.cedula)} · ${esc(p.cargo)}${origenSolicitud(p.solicitud)}</p>
                         ${p.solicitud ? `<div class="flex flex-wrap gap-1">${chips(p.solicitud.items, 'bg-orange-50 text-orange-700')}</div>` : ''}
                     </div>
-                    <button data-cedula="${esc(p.cedula)}" onclick="verHistorial(this.dataset.cedula)" class="self-start sm:self-center shrink-0 flex items-center gap-1 bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded-xl">
-                        <span class="material-symbols-outlined text-base">history</span> Ver periodos
-                    </button>
+                    <div class="self-start sm:self-center shrink-0 flex gap-2">
+                        ${p.solicitud || p.activo ? `<button data-cedula="${esc(p.cedula)}" onclick="abrirEditor(this.dataset.cedula)" class="flex items-center gap-1 bg-white border border-slate-200 text-slate-700 text-xs font-bold px-3 py-2 rounded-xl">
+                            <span class="material-symbols-outlined text-base">${p.solicitud ? 'edit' : 'add'}</span> ${p.solicitud ? 'Editar' : 'Registrar'}
+                        </button>` : ''}
+                        <button data-cedula="${esc(p.cedula)}" onclick="verHistorial(this.dataset.cedula)" class="flex items-center gap-1 bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded-xl">
+                            <span class="material-symbols-outlined text-base">history</span> Ver periodos
+                        </button>
+                    </div>
                 </div>`).join('') || '<p class="text-center text-slate-400 py-10">No hay personas en este grupo.</p>';
+        }
+
+        function origenSolicitud(s) {
+            if (!s) return '';
+            const fecha = f => esc((f || '').slice(0, 16));
+            let texto = s.registrada_admin ? ` · Registrada por administración el ${fecha(s.fecha_solicitud)}`
+                : s.importada ? ` · Cargada de un informe el ${fecha(s.fecha_solicitud)}`
+                : ` · Pidió el ${fecha(s.fecha_solicitud)}`;
+            if (s.editada_admin) texto += ` · Editada el ${fecha(s.editada_admin)}`;
+            return texto;
+        }
+
+        // ---------- Editar / registrar solicitud ----------
+        const CATEGORIAS = [['Camisa', 'Camisa'], ['Pantalon', 'Pantalón'], ['Calzado', 'Calzado']];
+        let edicion = null;
+
+        function prepararListas(persona) {
+            const delCargo = config.relacion_camisas.find(c => c.cargo === persona.cargo)?.tipos || [];
+            const todas = [...new Set(config.relacion_camisas.flatMap(c => c.tipos))];
+            const opciones = vals => [...new Set(vals)].map(v => `<option value="${esc(v)}"></option>`).join('');
+            document.getElementById('eListas').innerHTML = `
+                <datalist id="prenda-Camisa">${opciones([...delCargo, ...todas])}</datalist>
+                <datalist id="prenda-Pantalon">${opciones([etiquetaGenero(persona.genero, 'Pantalón'), 'Pantalón Dama', 'Pantalón Caballero', 'Pantalón'])}</datalist>
+                <datalist id="prenda-Calzado">${opciones(config.tipos_calzado)}</datalist>
+                <datalist id="talla-Camisa">${opciones(config.tallas_camisa)}</datalist>
+                <datalist id="talla-Pantalon">${opciones(config.tallas_pantalon)}</datalist>
+                <datalist id="talla-Calzado">${opciones(Array.from({ length: 15 }, (_, i) => String(33 + i)))}</datalist>`;
+        }
+
+        function filaEditor(item) {
+            const cats = CATEGORIAS.some(([v]) => v === item.categoria) || !item.categoria ? CATEGORIAS : [...CATEGORIAS, [item.categoria, item.categoria]];
+            const cat = item.categoria || 'Camisa';
+            return `
+                <tr class="border-t border-slate-100">
+                    <td class="p-1.5"><select aria-label="Categoría" onchange="cambiarCategoria(this)" class="cat w-full rounded-lg border-slate-200 py-1.5 pl-2 pr-7 text-sm">
+                        ${cats.map(([v, t]) => `<option value="${esc(v)}" ${v === cat ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                    </select></td>
+                    <td class="p-1.5"><input aria-label="Prenda" list="prenda-${esc(cat)}" value="${esc(item.descripcion || '')}" class="desc w-full rounded-lg border-slate-200 py-1.5 px-2 text-sm"></td>
+                    <td class="p-1.5"><input aria-label="Talla" list="talla-${esc(cat)}" value="${esc(item.talla || '')}" class="talla w-full rounded-lg border-slate-200 py-1.5 px-2 text-sm"></td>
+                    <td class="p-1.5"><input aria-label="Cantidad" type="number" min="1" max="99" value="${Number(item.cantidad) || 1}" class="cant w-full rounded-lg border-slate-200 py-1.5 px-2 text-sm"></td>
+                    <td class="p-1.5"><button onclick="this.closest('tr').remove(); revisarLimite()" aria-label="Quitar prenda" class="text-red-400 hover:text-red-600"><span class="material-symbols-outlined text-base">delete</span></button></td>
+                </tr>`;
+        }
+
+        function cambiarCategoria(sel) {
+            const tr = sel.closest('tr');
+            tr.querySelector('.desc').setAttribute('list', `prenda-${sel.value}`);
+            tr.querySelector('.talla').setAttribute('list', `talla-${sel.value}`);
+            revisarLimite();
+        }
+
+        function agregarFilaEditor() {
+            document.getElementById('eFilas').insertAdjacentHTML('beforeend', filaEditor({ categoria: 'Camisa', cantidad: 1 }));
+        }
+
+        function limiteDe(persona) {
+            const l = empleados.find(e => e.cedula === persona.cedula)?.limite_camisas;
+            return typeof l === 'number' && l > 0 ? l : (config.limite_camisas_default || 2);
+        }
+
+        function leerFilas() {
+            return [...document.querySelectorAll('#eFilas tr')].map(tr => ({
+                categoria: tr.querySelector('.cat').value,
+                descripcion: tr.querySelector('.desc').value.trim(),
+                talla: tr.querySelector('.talla').value.trim(),
+                cantidad: Number(tr.querySelector('.cant').value),
+            })).filter(i => i.descripcion || i.talla);
+        }
+
+        function tiposCamisa(items) {
+            return new Set(items.filter(i => i.categoria === 'Camisa').map(i => normTexto(i.descripcion))).size;
+        }
+
+        function revisarLimite() {
+            if (!edicion) return;
+            const n = tiposCamisa(leerFilas());
+            const limite = edicion.limite;
+            const nodo = document.getElementById('eLimite');
+            nodo.innerText = `Tipos de camisa: ${n} de ${limite} permitidos para esta persona.${n > limite ? ' Pasa el límite; se guardará igual si lo confirmas.' : ''}`;
+            nodo.className = `text-xs ${n > limite ? 'text-amber-700 font-bold' : 'text-slate-500'}`;
+        }
+
+        function abrirEditor(cedula) {
+            const persona = personas().find(p => p.cedula === cedula);
+            if (!persona) return;
+            const datos = empleados.find(e => e.cedula === cedula) || persona.solicitud;
+            edicion = { cedula, limite: limiteDe(persona), existe: !!persona.solicitud };
+            prepararListas({ cargo: datos.cargo, genero: datos.genero });
+
+            document.getElementById('eTitulo').innerText = `${persona.solicitud ? 'Editar solicitud' : 'Registrar solicitud'} · ${periodoActual().nombre}`;
+            document.getElementById('eNombre').innerText = persona.nombre;
+            document.getElementById('eDetalle').innerText = `C.C. ${persona.cedula} · ${persona.cargo}`;
+
+            const avisos = [];
+            if (persona.entrega) avisos.push(`A esta persona ya se le registró la entrega el ${persona.entrega.fecha_entrega}. Cambiar la solicitud no modifica lo entregado ni el acta; si hace falta, corrige la entrega desde Entregar.`);
+            if (periodoActual().estado !== 'activo') avisos.push('Este periodo no está activo. El cambio sí se tendrá en cuenta en el informe para proveedor de este periodo.');
+            const aviso = document.getElementById('eAviso');
+            aviso.innerText = avisos.join(' ');
+            aviso.classList.toggle('hidden', !avisos.length);
+
+            const items = persona.solicitud ? persona.solicitud.items : [
+                { categoria: 'Camisa', descripcion: (config.relacion_camisas.find(c => c.cargo === datos.cargo)?.tipos || [''])[0], talla: '', cantidad: 1 },
+                { categoria: 'Pantalon', descripcion: etiquetaGenero(datos.genero, 'Pantalón'), talla: '', cantidad: 2 },
+                { categoria: 'Calzado', descripcion: '', talla: '', cantidad: 1 },
+            ];
+            document.getElementById('eFilas').innerHTML = items.map(filaEditor).join('');
+            document.getElementById('eFilas').oninput = revisarLimite;
+            document.getElementById('eEliminar').classList.toggle('invisible', !persona.solicitud);
+            document.getElementById('eError').classList.add('hidden');
+            revisarLimite();
+            document.getElementById('modalEditar').classList.remove('hidden');
+            document.querySelector('#eFilas input')?.focus();
+        }
+
+        function cerrarEditor() {
+            document.getElementById('modalEditar').classList.add('hidden');
+            edicion = null;
+        }
+
+        function mostrarErrorEditor(texto) {
+            const nodo = document.getElementById('eError');
+            nodo.innerText = texto;
+            nodo.classList.remove('hidden');
+        }
+
+        async function guardarSolicitud() {
+            const items = leerFilas();
+            if (!items.length) return mostrarErrorEditor('Agrega al menos una prenda.');
+            const incompleta = items.find(i => !i.descripcion || !i.talla || !(i.cantidad >= 1));
+            if (incompleta) return mostrarErrorEditor(`Completa prenda, talla y cantidad en todas las filas${incompleta.descripcion ? ` (revisa "${incompleta.descripcion}")` : ''}.`);
+            const n = tiposCamisa(items);
+            if (n > edicion.limite && !confirm(`Esta persona puede pedir hasta ${edicion.limite} tipo(s) de camisa y vas a guardar ${n}. ¿Guardar de todas formas?`)) return;
+
+            const btn = document.getElementById('eGuardar');
+            btn.disabled = true; btn.innerText = 'Guardando...';
+            try {
+                const r = await apiSend('../api/solicitudes.php', 'PUT', { periodo_id: periodoId(), cedula: edicion.cedula, items });
+                const i = solicitudes.findIndex(s => s.id === r.solicitud.id);
+                if (i === -1) solicitudes.push(r.solicitud); else solicitudes[i] = r.solicitud;
+                cerrarEditor();
+                render();
+            } catch (e) {
+                mostrarErrorEditor('No se pudo guardar: ' + e.message);
+            } finally {
+                btn.disabled = false; btn.innerText = 'Guardar';
+            }
+        }
+
+        async function eliminarSolicitud() {
+            const s = solicitudes.find(x => x.cedula === edicion?.cedula && x.periodo_id === periodoId());
+            if (!s) return;
+            if (!confirm(`¿Eliminar la solicitud de ${s.nombre} en ${periodoActual().nombre}? Quedará como "No ha llenado" y no se puede deshacer.`)) return;
+            try {
+                await apiSend(`../api/solicitudes.php?id=${encodeURIComponent(s.id)}`, 'DELETE', { id: s.id });
+                solicitudes = solicitudes.filter(x => x.id !== s.id);
+                cerrarEditor();
+                render();
+            } catch (e) {
+                mostrarErrorEditor('No se pudo eliminar: ' + e.message);
+            }
         }
 
         // ---------- Historial por persona ----------
@@ -233,7 +445,12 @@
 
         function cerrarHistorial() { document.getElementById('modal').classList.add('hidden'); }
         document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') cerrarHistorial(); });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarHistorial(); });
+        document.getElementById('modalEditar').addEventListener('click', e => { if (e.target.id === 'modalEditar') cerrarEditor(); });
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
+            if (!document.getElementById('modalEditar').classList.contains('hidden')) cerrarEditor();
+            else cerrarHistorial();
+        });
 
         // ---------- Exportar ----------
         async function copiarFaltantes() {
